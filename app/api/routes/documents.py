@@ -1,0 +1,242 @@
+
+import uuid
+import logging
+
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.models.document import Document
+from app.schemas.document import DocumentCreate, DocumentResponse
+from app.services.document_service import process_document
+from fastapi import Query
+from app.services.search_service import search_document
+
+router = APIRouter(
+    prefix="/documents",
+    tags=["Documents"]
+)
+
+logger = logging.getLogger(__name__)
+
+UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+MAX_FILE_SIZE = 10 * 1024 * 1024
+CHUNK_SIZE = 1024 * 1024
+
+
+# ---------------------------
+# Upload Document
+# ---------------------------
+
+@router.post(
+    "/upload",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED
+)
+async def upload_document(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    if not file.filename or Path(file.filename).suffix.lower() != ".pdf":
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF files are supported"
+        )
+
+    unique_filename = f"{uuid.uuid4()}.pdf"
+    file_path = UPLOAD_DIR / unique_filename
+
+    total_size = 0
+    first_chunk = True
+
+    try:
+        with open(file_path, "wb") as buffer:
+            while chunk := await file.read(CHUNK_SIZE):
+
+                if first_chunk:
+                    if not chunk.startswith(b"%PDF-"):
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Invalid PDF file"
+                        )
+                    first_chunk = False
+
+                total_size += len(chunk)
+
+                if total_size > MAX_FILE_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="File size exceeds 10 MB"
+                    )
+
+                buffer.write(chunk)
+
+        if total_size == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is empty"
+            )
+
+        new_document = Document(
+            filename=Path(file.filename).name,
+            file_path=str(file_path),
+            content_type="application/pdf",
+            file_size=total_size
+        )
+
+        db.add(new_document)
+        db.commit()
+        db.refresh(new_document)
+
+        return new_document
+
+    except Exception:
+        db.rollback()
+
+        if file_path.exists():
+            file_path.unlink()
+
+        raise
+
+    finally:
+        await file.close()
+
+
+# ---------------------------
+# Create Document Metadata
+# ---------------------------
+
+@router.post(
+    "/",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED
+)
+def create_document(
+    document: DocumentCreate,
+    db: Session = Depends(get_db)
+):
+    new_document = Document(**document.model_dump())
+
+    db.add(new_document)
+    db.commit()
+    db.refresh(new_document)
+
+    return new_document
+
+
+# ---------------------------
+# Get All Documents
+# ---------------------------
+
+@router.get("/", response_model=list[DocumentResponse])
+def get_documents(db: Session = Depends(get_db)):
+    return db.query(Document).all()
+
+
+# ---------------------------
+# Get Document By ID
+# ---------------------------
+
+@router.get("/{document_id}", response_model=DocumentResponse)
+def get_document(
+    document_id: int,
+    db: Session = Depends(get_db)
+):
+    document = db.query(Document).filter(
+        Document.id == document_id
+    ).first()
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found"
+        )
+
+    return document
+
+
+# ---------------------------
+# Delete Document
+# ---------------------------
+
+@router.delete(
+    "/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_document(
+    document_id: int,
+    db: Session = Depends(get_db)
+):
+    document = db.query(Document).filter(
+        Document.id == document_id
+    ).first()
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found"
+        )
+
+    db.delete(document)
+    db.commit()
+
+
+@router.post("/{document_id}/process", response_model=DocumentResponse)
+def process_document_endpoint(
+    document_id: int,
+    db: Session = Depends(get_db)
+):
+    print("PROCESS ENDPOINT CALLED", flush=True)
+    try:
+        document = process_document(document_id, db)
+        return document
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+
+@router.get("/{document_id}/search")
+def search_document_endpoint(
+    document_id: int,
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=5, ge=1, le=20),
+    db: Session = Depends(get_db)
+):
+    document = db.query(Document).filter(
+        Document.id == document_id
+    ).first()
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found"
+        )
+
+    results = search_document(
+        document_id=document_id,
+        query=q,
+        db=db,
+        limit=limit
+    )
+
+    return {
+        "document_id": document_id,
+        "query": q,
+        "results": [
+            {
+                "chunk_id": chunk.id,
+                "chunk_index": chunk.chunk_index,
+                "content": chunk.content,
+                "distance": float(distance)
+            }
+            for chunk, distance in results
+        ]
+    }
+    
