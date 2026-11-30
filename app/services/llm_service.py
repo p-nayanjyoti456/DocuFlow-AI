@@ -45,15 +45,10 @@ def generate_structured_answer(prompt: str) -> str:
 
     return response.choices[0].message.content
 
-def generate_tool_call(prompt: str):
+def generate_tool_call(messages):
     response = client.chat.completions.create(
         model=MODEL_NAME,
-        messages=[
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
+        messages=messages,
         tools=DOCUMENT_TOOLS,
         tool_choice="auto",
         temperature=0.2

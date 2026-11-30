@@ -29,3 +29,10 @@ class DocumentQuestionRequest(BaseModel):
         min_length=3,
         max_length=1000
     )    
+
+class AgentRequest(BaseModel):
+    message: str = Field(
+        ...,
+        min_length=3,
+        max_length=2000
+    )    

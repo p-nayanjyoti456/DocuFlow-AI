@@ -18,6 +18,8 @@ from app.schemas.document import DocumentQuestionRequest
 import logging
 from app.services.risk_analysis_service import analyze_document
 from app.services.policy_comparison_service import compare_policy_with_contract
+from app.agents.document_agent import run_document_agent
+from app.schemas.document import AgentRequest
 
 logger = logging.getLogger(__name__)
 
@@ -354,4 +356,25 @@ def compare_policy_endpoint(
         raise HTTPException(
             status_code=503,
             detail="Policy comparison service is temporarily unavailable"
+        )    
+
+@router.post("/agent/chat")
+def document_agent_endpoint(
+    request: AgentRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        result = run_document_agent(
+            user_request=request.message,
+            db=db
+        )
+
+        return result
+
+    except Exception:
+        logger.exception("Document agent execution failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Document agent is temporarily unavailable"
         )    
