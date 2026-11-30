@@ -20,6 +20,12 @@ from app.services.risk_analysis_service import analyze_document
 from app.services.policy_comparison_service import compare_policy_with_contract
 from app.agents.document_agent import run_document_agent
 from app.schemas.document import AgentRequest
+from app.schemas.workflow import DocumentWorkflowRequest
+from app.services.document_workflow_service import run_document_analysis_workflow
+from app.schemas.workflow import ReviewDecisionRequest
+from app.services.document_workflow_service import (
+    resume_document_analysis_workflow
+)
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +152,55 @@ def get_documents(db: Session = Depends(get_db)):
     return db.query(Document).all()
 
 
+@router.post("/workflow/analyze")
+def analyze_document_workflow(
+    request: DocumentWorkflowRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        result = run_document_analysis_workflow(
+            contract_document_id=request.contract_document_id,
+            policy_document_id=request.policy_document_id,
+            db=db
+        )
+
+        return result
+
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+
+    except Exception:
+        logger.exception("Document workflow failed")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Document analysis workflow failed"
+        )    
+
+@router.post("/workflow/{thread_id}/review")
+def review_document_workflow(
+    thread_id: str,
+    request: ReviewDecisionRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        return resume_document_analysis_workflow(
+            thread_id=thread_id,
+            decision=request.decision,
+            feedback=request.feedback,
+            db=db
+        )
+
+    except Exception:
+        logger.exception("Failed to resume document workflow")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to resume document workflow"
+        )
+    
 # ---------------------------
 # Get Document By ID
 # ---------------------------
@@ -378,3 +433,4 @@ def document_agent_endpoint(
             status_code=503,
             detail="Document agent is temporarily unavailable"
         )    
+

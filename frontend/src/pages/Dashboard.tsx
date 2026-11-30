@@ -1,0 +1,185 @@
+
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { getDocuments } from "../api/documents";
+
+export default function Dashboard() {
+  const { data: documents = [], isLoading, isError } = useQuery({
+    queryKey: ["documents"],
+    queryFn: getDocuments,
+  });
+
+  const processed = documents.filter(
+    (document) => document.status?.toLowerCase() === "processed"
+  ).length;
+
+  const pending = documents.length - processed;
+
+  const stats = [
+    {
+      title: "Total Documents",
+      value: documents.length,
+      description: "Documents uploaded",
+      icon: "📁",
+      color: "bg-blue-50 text-blue-700",
+    },
+    {
+      title: "Processed",
+      value: processed,
+      description: "Successfully processed",
+      icon: "✓",
+      color: "bg-green-50 text-green-700",
+    },
+    {
+      title: "Pending Processing",
+      value: pending,
+      description: "Awaiting processing",
+      icon: "◷",
+      color: "bg-amber-50 text-amber-700",
+    },
+  ];
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h2 className="text-3xl font-bold text-slate-800">
+          Dashboard
+        </h2>
+        <p className="mt-2 text-slate-500">
+          Overview of your document intelligence workspace.
+        </p>
+      </div>
+
+      {isError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          Unable to load dashboard data. Please refresh the page.
+        </div>
+      )}
+
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        {stats.map((stat) => (
+          <div
+            key={stat.title}
+            className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-slate-500">
+                {stat.title}
+              </p>
+              <span className={`rounded-lg px-3 py-2 text-xl ${stat.color}`}>
+                {stat.icon}
+              </span>
+            </div>
+
+            <p className="mt-5 text-3xl font-bold text-slate-900">
+              {isLoading ? "..." : stat.value}
+            </p>
+
+            <p className="mt-2 text-sm text-slate-500">
+              {stat.description}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-slate-800">
+              Recent Documents
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Your recently uploaded documents.
+            </p>
+          </div>
+
+          <Link
+            to="/documents"
+            className="text-sm font-semibold text-blue-600 hover:text-blue-700"
+          >
+            View all →
+          </Link>
+        </div>
+
+        <div className="mt-5 divide-y divide-slate-100">
+          {documents.slice(0, 5).map((document) => (
+            <div
+              key={document.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-4"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-600">
+                  PDF
+                </div>
+
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-800">
+                    {document.filename}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {new Date(document.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                to={`/documents/${document.id}`}
+                className="text-sm font-medium text-blue-600 hover:text-blue-700"
+              >
+                Open
+              </Link>
+            </div>
+          ))}
+
+          {!isLoading && documents.length === 0 && (
+            <p className="py-8 text-center text-sm text-slate-500">
+              No documents uploaded yet.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section>
+        <h3 className="mb-4 text-lg font-semibold text-slate-800">
+          Quick Actions
+        </h3>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            {
+              title: "Upload Documents",
+              description: "Add contracts and company policies.",
+              path: "/documents",
+            },
+            {
+              title: "AI Assistant",
+              description: "Ask questions about your documents.",
+              path: "/assistant",
+            },
+            {
+              title: "Risk Analysis",
+              description: "Identify potential contract risks.",
+              path: "/risk-analysis",
+            },
+          ].map((action) => (
+            <Link
+              key={action.title}
+              to={action.path}
+              className="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-blue-300 hover:shadow-md"
+            >
+              <h4 className="font-semibold text-slate-800">
+                {action.title}
+              </h4>
+              <p className="mt-2 text-sm leading-6 text-slate-500">
+                {action.description}
+              </p>
+              <p className="mt-4 text-sm font-semibold text-blue-600">
+                Open section →
+              </p>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

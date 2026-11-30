@@ -1,3 +1,4 @@
+
 import os
 
 from dotenv import load_dotenv
@@ -17,10 +18,7 @@ def generate_answer(prompt: str) -> str:
     response = client.chat.completions.create(
         model=MODEL_NAME,
         messages=[
-            {
-                "role": "user",
-                "content": prompt
-            }
+            {"role": "user", "content": prompt}
         ],
         temperature=0.2
     )
@@ -32,18 +30,15 @@ def generate_structured_answer(prompt: str) -> str:
     response = client.chat.completions.create(
         model=MODEL_NAME,
         messages=[
-            {
-                "role": "user",
-                "content": prompt
-            }
+            {"role": "user", "content": prompt}
         ],
         temperature=0.2,
-        response_format={
-            "type": "json_object"
-        }
+        response_format={"type": "json_object"},
+        max_completion_tokens=8192
     )
 
     return response.choices[0].message.content
+
 
 def generate_tool_call(messages):
     response = client.chat.completions.create(

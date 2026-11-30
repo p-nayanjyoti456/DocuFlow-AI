@@ -5,8 +5,10 @@ from sqlalchemy.orm import Session
 
 from app.services.search_service import search_document
 from app.services.llm_service import generate_answer
+import time
 
 logger = logging.getLogger(__name__)
+
 
 
 def ask_document(
@@ -15,12 +17,23 @@ def ask_document(
     db: Session
 ):
     try:
+        total_start = time.perf_counter()
+
         # Step 1: Retrieve relevant chunks
+        search_start = time.perf_counter()
+
         results = search_document(
             document_id=document_id,
             query=question,
             db=db,
             limit=5
+        )
+
+        search_time = time.perf_counter() - search_start
+
+        logger.info(
+            "RAG search completed in %.2f seconds",
+            search_time
         )
 
         if not results:
@@ -68,7 +81,23 @@ def ask_document(
         """
 
         # Step 4: Generate answer
+        llm_start = time.perf_counter()
+
         answer = generate_answer(prompt)
+
+        llm_time = time.perf_counter() - llm_start
+
+        logger.info(
+            "RAG LLM generation completed in %.2f seconds",
+            llm_time
+        )
+
+        total_time = time.perf_counter() - total_start
+
+        logger.info(
+            "RAG total processing time: %.2f seconds",
+            total_time
+        )
 
         # Step 5: Return answer and sources
         return {
