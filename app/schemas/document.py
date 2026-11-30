@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
-
+from pydantic import BaseModel, Field
 
 
 class DocumentCreate(BaseModel):
@@ -22,3 +22,10 @@ class DocumentResponse(BaseModel):
     extracted_text: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class DocumentQuestionRequest(BaseModel):
+    question: str = Field(
+        ...,
+        min_length=3,
+        max_length=1000
+    )    

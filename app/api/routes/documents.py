@@ -13,6 +13,13 @@ from app.schemas.document import DocumentCreate, DocumentResponse
 from app.services.document_service import process_document
 from fastapi import Query
 from app.services.search_service import search_document
+from app.services.rag_service import ask_document
+from app.schemas.document import DocumentQuestionRequest
+import logging
+from app.services.risk_analysis_service import analyze_document
+from app.services.policy_comparison_service import compare_policy_with_contract
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/documents",
@@ -239,4 +246,112 @@ def search_document_endpoint(
             for chunk, distance in results
         ]
     }
-    
+
+@router.post("/{document_id}/ask")
+def ask_document_endpoint(
+    document_id: int,
+    request: DocumentQuestionRequest,
+    db: Session = Depends(get_db)
+):
+    document = db.query(Document).filter(
+        Document.id == document_id
+    ).first()
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found"
+        )
+
+    try:
+        result = ask_document(
+            document_id=document_id,
+            question=request.question,
+            db=db
+        )
+
+        return {
+            "document_id": document_id,
+            "question": request.question,
+            **result
+        }
+
+    except Exception:
+        logger.exception(
+            "Failed to answer question for document_id=%s",
+            document_id
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Document analysis service is temporarily unavailable"
+        )
+
+@router.post("/{document_id}/analyze")
+def analyze_document_endpoint(
+    document_id: int,
+    db: Session = Depends(get_db)
+):
+    try:
+        result = analyze_document(
+            document_id=document_id,
+            db=db
+        )
+
+        return result
+
+    except ValueError as e:
+        if str(e) == "Document not found":
+            raise HTTPException(
+                status_code=404,
+                detail=str(e)
+            )
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+
+    except Exception:
+        logger.exception(
+            "Failed to analyze document_id=%s",
+            document_id
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Document analysis service is temporarily unavailable"
+        )
+
+@router.post("/{contract_document_id}/compare-policy/{policy_document_id}")
+def compare_policy_endpoint(
+    contract_document_id: int,
+    policy_document_id: int,
+    db: Session = Depends(get_db)
+):
+    try:
+        result = compare_policy_with_contract(
+            contract_document_id=contract_document_id,
+            policy_document_id=policy_document_id,
+            db=db
+        )
+
+        return result
+
+    except ValueError as e:
+        if "not found" in str(e).lower():
+            raise HTTPException(status_code=404, detail=str(e))
+
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception:
+        logger.exception(
+            "Failed to compare contract %s with policy %s",
+            contract_document_id,
+            policy_document_id
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Policy comparison service is temporarily unavailable"
+        )    
