@@ -7,6 +7,7 @@ import json
 from app.services.llm_service import generate_structured_answer
 from app.prompts.policy_comparison_prompt import POLICY_COMPARISON_PROMPT
 from app.schemas.policy import PolicyComparisonResult
+from app.models.policy_comparison_run import PolicyComparisonRun
 
 def get_document_context(document_id: int, db: Session) -> str:
     document = (
@@ -46,7 +47,7 @@ def get_document_context(document_id: int, db: Session) -> str:
                 """
             )
 
-        return "\n\n".join(context_parts)
+    return "\n\n".join(context_parts)
 
 def compare_policy_with_contract(
     contract_document_id: int,
@@ -82,6 +83,25 @@ def compare_policy_with_contract(
         parsed_response
     )
 
-    return validated_response.model_dump()   
+    # Convert response into JSON-compatible data
+    result = validated_response.model_dump(mode="json")
+
+    # Persist comparison result
+    comparison_run = PolicyComparisonRun(
+        contract_document_id=contract_document_id,
+        policy_document_id=policy_document_id,
+        total_requirements=validated_response.total_requirements,
+        findings=result["findings"]
+    )
+
+    try:
+        db.add(comparison_run)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return result
+   
 
 

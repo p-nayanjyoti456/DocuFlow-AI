@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.api.routes import health, documents
 from fastapi.middleware.cors import CORSMiddleware
+from app.api.routes import dashboard
 
 app = FastAPI(
     title="DocuFlow AI",
@@ -20,6 +21,9 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(documents.router)
+app.include_router(health.router)
+app.include_router(documents.router)
+app.include_router(dashboard.router)
 
 
 @app.get("/")

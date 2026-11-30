@@ -7,7 +7,7 @@ import json
 from app.services.llm_service import generate_structured_answer
 from app.prompts.risk_analysis_prompt import RISK_ANALYSIS_PROMPT
 from app.schemas.analysis import RiskAnalysisResult
-
+from app.models.risk_analysis_run import RiskAnalysisRun
 
 def analyze_document(document_id: int, db: Session):
     """
@@ -66,9 +66,28 @@ def analyze_document(document_id: int, db: Session):
         parsed_response.get("findings", [])
     )
 
-    # Validate the complete response
+        # Validate the complete response
     validated_response = RiskAnalysisResult.model_validate(
         parsed_response
     )
+
+    # Convert the validated result into JSON-compatible data
+    result = validated_response.model_dump(mode="json")
+
+    # Persist the analysis result
+    analysis_run = RiskAnalysisRun(
+        document_id=document_id,
+        total_risks=validated_response.total_risks,
+        findings=result["findings"]
+    )
+
+    try:
+        db.add(analysis_run)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return result
 
     return validated_response.model_dump()
