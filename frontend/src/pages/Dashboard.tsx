@@ -3,15 +3,18 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { getDocuments } from "../api/documents";
 import { getDashboardSummary } from "../api/dashboard";
+import { useAuth } from "../context/AuthContext";
 
 export default function Dashboard() {
+  const { user } = useAuth();
   const {
     data: documents = [],
     isLoading,
     isError,
   } = useQuery({
-    queryKey: ["documents"],
+    queryKey: ["documents", user?.id],
     queryFn: getDocuments,
+    enabled: !!user,
   });
 
   const {
@@ -19,8 +22,9 @@ export default function Dashboard() {
     isLoading: isSummaryLoading,
     isError: isSummaryError,
   } = useQuery({
-    queryKey: ["dashboard-summary"],
+    queryKey: ["dashboard-summary", user?.id],
     queryFn: getDashboardSummary,
+    enabled: !!user,
   });
 
   const stats = [

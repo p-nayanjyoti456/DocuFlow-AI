@@ -6,10 +6,7 @@ from app.services.llm_service import generate_tool_call
 from app.agents.tool_executor import execute_tool_call
 from app.prompts.agent_system_prompt import AGENT_SYSTEM_PROMPT
 
-def run_document_agent(
-    user_request: str,
-    db: Session
-):
+def run_document_agent(user_request: str, db: Session, user_id: int):
     messages = [
         {
             "role": "system",
@@ -41,9 +38,9 @@ def run_document_agent(
             try:
                 result = execute_tool_call(
                     tool_call=tool_call,
-                    db=db
+                    db=db,
+                    user_id=user_id
                 )
-
                 tool_result = {
                     "success": True,
                     "result": result

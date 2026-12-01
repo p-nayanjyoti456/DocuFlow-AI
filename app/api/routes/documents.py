@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy.orm import Session
-
+from app.models.workflow_review import WorkflowReview
 from app.core.database import get_db
 from app.models.document import Document
 from app.schemas.document import DocumentCreate, DocumentResponse
@@ -28,7 +28,11 @@ from app.models.user import User
 from app.services.document_workflow_service import (
     resume_document_analysis_workflow
 )
-
+from app.core.permissions import get_accessible_document
+from app.core.permissions import (
+    get_accessible_document,
+    get_accessible_documents
+)
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
@@ -56,7 +60,8 @@ CHUNK_SIZE = 1024 * 1024
 )
 async def upload_document(
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     if not file.filename or Path(file.filename).suffix.lower() != ".pdf":
         raise HTTPException(
@@ -102,7 +107,8 @@ async def upload_document(
             filename=Path(file.filename).name,
             file_path=str(file_path),
             content_type="application/pdf",
-            file_size=total_size
+            file_size=total_size,
+            owner_id=current_user.id
         )
 
         db.add(new_document)
@@ -122,11 +128,9 @@ async def upload_document(
     finally:
         await file.close()
 
-
 # ---------------------------
 # Create Document Metadata
 # ---------------------------
-
 @router.post(
     "/",
     response_model=DocumentResponse,
@@ -134,16 +138,19 @@ async def upload_document(
 )
 def create_document(
     document: DocumentCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    new_document = Document(**document.model_dump())
+    new_document = Document(
+        **document.model_dump(),
+        owner_id=current_user.id
+    )
 
     db.add(new_document)
     db.commit()
     db.refresh(new_document)
 
     return new_document
-
 
 # ---------------------------
 # Get All Documents
@@ -154,27 +161,48 @@ def get_documents(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    return db.query(Document).all()
+    return get_accessible_documents(
+        current_user=current_user,
+        db=db
+    ).all()
+
 
 
 @router.post("/workflow/analyze")
 def analyze_document_workflow(
     request: DocumentWorkflowRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
+    if request.contract_document_id == request.policy_document_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Contract and policy documents must be different"
+        )
+
+    get_accessible_document(
+        document_id=request.contract_document_id,
+        current_user=current_user,
+        db=db
+    )
+
+    get_accessible_document(
+        document_id=request.policy_document_id,
+        current_user=current_user,
+        db=db
+    )
+
     try:
-        result = run_document_analysis_workflow(
+        return run_document_analysis_workflow(
             contract_document_id=request.contract_document_id,
             policy_document_id=request.policy_document_id,
             db=db
         )
 
-        return result
-
-    except ValueError as e:
+    except ValueError as error:
         raise HTTPException(
             status_code=400,
-            detail=str(e)
+            detail=str(error)
         )
 
     except Exception:
@@ -183,14 +211,37 @@ def analyze_document_workflow(
         raise HTTPException(
             status_code=500,
             detail="Document analysis workflow failed"
-        )    
+        )
 
 @router.post("/workflow/{thread_id}/review")
 def review_document_workflow(
     thread_id: str,
     request: ReviewDecisionRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
+    review = db.query(WorkflowReview).filter(
+        WorkflowReview.thread_id == thread_id
+    ).first()
+
+    if review is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Workflow not found"
+        )
+
+    get_accessible_document(
+        document_id=review.contract_document_id,
+        current_user=current_user,
+        db=db
+    )
+
+    get_accessible_document(
+        document_id=review.policy_document_id,
+        current_user=current_user,
+        db=db
+    )
+
     try:
         return resume_document_analysis_workflow(
             thread_id=thread_id,
@@ -199,13 +250,19 @@ def review_document_workflow(
             db=db
         )
 
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
     except Exception:
         logger.exception("Failed to resume document workflow")
+
         raise HTTPException(
             status_code=500,
             detail="Failed to resume document workflow"
         )
-    
 # ---------------------------
 # Get Document By ID
 # ---------------------------
@@ -213,56 +270,49 @@ def review_document_workflow(
 @router.get("/{document_id}", response_model=DocumentResponse)
 def get_document(
     document_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    document = db.query(Document).filter(
-        Document.id == document_id
-    ).first()
-
-    if document is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found"
-        )
-
-    return document
-
-
+    return get_accessible_document(
+        document_id=document_id,
+        current_user=current_user,
+        db=db
+    )
 # ---------------------------
 # Delete Document
 # ---------------------------
-
 @router.delete(
     "/{document_id}",
     status_code=status.HTTP_204_NO_CONTENT
 )
 def delete_document(
     document_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    document = db.query(Document).filter(
-        Document.id == document_id
-    ).first()
-
-    if document is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found"
-        )
+    document = get_accessible_document(
+        document_id=document_id,
+        current_user=current_user,
+        db=db
+    )
 
     db.delete(document)
     db.commit()
 
-
 @router.post("/{document_id}/process", response_model=DocumentResponse)
 def process_document_endpoint(
     document_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    print("PROCESS ENDPOINT CALLED", flush=True)
+    get_accessible_document(
+        document_id=document_id,
+        current_user=current_user,
+        db=db
+    )
+
     try:
-        document = process_document(document_id, db)
-        return document
+        return process_document(document_id, db)
 
     except ValueError as error:
         raise HTTPException(
@@ -270,23 +320,19 @@ def process_document_endpoint(
             detail=str(error)
         )
 
-
 @router.get("/{document_id}/search")
 def search_document_endpoint(
     document_id: int,
     q: str = Query(..., min_length=1),
     limit: int = Query(default=5, ge=1, le=20),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    document = db.query(Document).filter(
-        Document.id == document_id
-    ).first()
-
-    if document is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found"
-        )
+    get_accessible_document(
+        document_id=document_id,
+        current_user=current_user,
+        db=db
+    )
 
     results = search_document(
         document_id=document_id,
@@ -309,21 +355,19 @@ def search_document_endpoint(
         ]
     }
 
+
 @router.post("/{document_id}/ask")
 def ask_document_endpoint(
     document_id: int,
     request: DocumentQuestionRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    document = db.query(Document).filter(
-        Document.id == document_id
-    ).first()
-
-    if document is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found"
-        )
+    get_accessible_document(
+        document_id=document_id,
+        current_user=current_user,
+        db=db
+    )
 
     try:
         result = ask_document(
@@ -352,26 +396,25 @@ def ask_document_endpoint(
 @router.post("/{document_id}/analyze")
 def analyze_document_endpoint(
     document_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
+    get_accessible_document(
+        document_id=document_id,
+        current_user=current_user,
+        db=db
+    )
+
     try:
-        result = analyze_document(
+        return analyze_document(
             document_id=document_id,
             db=db
         )
 
-        return result
-
-    except ValueError as e:
-        if str(e) == "Document not found":
-            raise HTTPException(
-                status_code=404,
-                detail=str(e)
-            )
-
+    except ValueError as error:
         raise HTTPException(
             status_code=400,
-            detail=str(e)
+            detail=str(error)
         )
 
     except Exception:
@@ -389,22 +432,39 @@ def analyze_document_endpoint(
 def compare_policy_endpoint(
     contract_document_id: int,
     policy_document_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
+    if contract_document_id == policy_document_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Contract and policy documents must be different"
+        )
+
+    get_accessible_document(
+        document_id=contract_document_id,
+        current_user=current_user,
+        db=db
+    )
+
+    get_accessible_document(
+        document_id=policy_document_id,
+        current_user=current_user,
+        db=db
+    )
+
     try:
-        result = compare_policy_with_contract(
+        return compare_policy_with_contract(
             contract_document_id=contract_document_id,
             policy_document_id=policy_document_id,
             db=db
         )
 
-        return result
-
-    except ValueError as e:
-        if "not found" in str(e).lower():
-            raise HTTPException(status_code=404, detail=str(e))
-
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
 
     except Exception:
         logger.exception(
@@ -416,17 +476,19 @@ def compare_policy_endpoint(
         raise HTTPException(
             status_code=503,
             detail="Policy comparison service is temporarily unavailable"
-        )    
+        )
 
 @router.post("/agent/chat")
 def document_agent_endpoint(
     request: AgentRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     try:
         result = run_document_agent(
             user_request=request.message,
-            db=db
+            db=db,
+            user_id=current_user.id
         )
 
         return result
@@ -437,5 +499,4 @@ def document_agent_endpoint(
         raise HTTPException(
             status_code=503,
             detail="Document agent is temporarily unavailable"
-        )    
-
+        )

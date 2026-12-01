@@ -9,14 +9,14 @@ class UserRegisterRequest(BaseModel):
 
 class UserLoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=128)
 
 
 class UserResponse(BaseModel):
     id: int
     email: EmailStr
     is_active: bool
-
+    role: str
     model_config = ConfigDict(from_attributes=True)
 
 

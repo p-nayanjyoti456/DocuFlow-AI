@@ -5,6 +5,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.api.dependencies import get_current_user
+
+from app.models.user import User
 from app.models.document import Document
 from app.models.risk_analysis_run import RiskAnalysisRun
 from app.models.policy_comparison_run import PolicyComparisonRun
@@ -18,13 +21,30 @@ router = APIRouter(
 
 
 @router.get("/summary")
-def get_dashboard_summary(db: Session = Depends(get_db)):
+def get_dashboard_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+
+    # Get IDs of documents owned by the current user
+    owned_document_ids = db.query(Document.id)
+
+    if current_user.role != "admin":
+        owned_document_ids = owned_document_ids.filter(
+            Document.owner_id == current_user.id
+        )
+
+    owned_document_ids = owned_document_ids.subquery()
 
     # 1. Document statistics
-    total_documents = db.query(Document).count()
+    total_documents = db.query(Document).filter(
+        Document.id.in_(owned_document_ids)
+    ).count()
 
     # 2. Risk analysis statistics
-    risk_runs = db.query(RiskAnalysisRun).all()
+    risk_runs = db.query(RiskAnalysisRun).filter(
+        RiskAnalysisRun.document_id.in_(owned_document_ids)
+    ).all()
 
     total_risk_analyses = len(risk_runs)
     total_risks = sum(run.total_risks for run in risk_runs)
@@ -37,7 +57,10 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
             risk_breakdown[level] += 1
 
     # 3. Policy comparison statistics
-    comparison_runs = db.query(PolicyComparisonRun).all()
+    comparison_runs = db.query(PolicyComparisonRun).filter(
+        PolicyComparisonRun.contract_document_id.in_(owned_document_ids),
+        PolicyComparisonRun.policy_document_id.in_(owned_document_ids)
+    ).all()
 
     total_policy_comparisons = len(comparison_runs)
     compliance_breakdown = Counter()
@@ -48,7 +71,10 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
             compliance_breakdown[status] += 1
 
     # 4. Workflow statistics
-    workflows = db.query(WorkflowReview).all()
+    workflows = db.query(WorkflowReview).filter(
+        WorkflowReview.contract_document_id.in_(owned_document_ids),
+        WorkflowReview.policy_document_id.in_(owned_document_ids)
+    ).all()
 
     workflow_breakdown = Counter(
         workflow.status for workflow in workflows
