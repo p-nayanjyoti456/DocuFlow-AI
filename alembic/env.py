@@ -10,6 +10,7 @@ from app.models.document_chunk import DocumentChunk
 from app.models.risk_analysis_run import RiskAnalysisRun
 from app.models.policy_comparison_run import PolicyComparisonRun
 from app.models.workflow_review import WorkflowReview
+from app.models.user import User
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

@@ -23,6 +23,8 @@ from app.schemas.document import AgentRequest
 from app.schemas.workflow import DocumentWorkflowRequest
 from app.services.document_workflow_service import run_document_analysis_workflow
 from app.schemas.workflow import ReviewDecisionRequest
+from app.api.dependencies import get_current_user
+from app.models.user import User
 from app.services.document_workflow_service import (
     resume_document_analysis_workflow
 )
@@ -148,7 +150,10 @@ def create_document(
 # ---------------------------
 
 @router.get("/", response_model=list[DocumentResponse])
-def get_documents(db: Session = Depends(get_db)):
+def get_documents(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
     return db.query(Document).all()
 
 
